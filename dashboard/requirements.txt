@@ -1,0 +1,11 @@
+streamlit>=1.40
+plotly>=5.20
+SQLAlchemy>=2.0
+python-dotenv>=1.0
+pandas>=2.2
+numpy>=1.26
+pytest>=8.0
+
+# Optional, only needed for these backends / drivers:
+# psycopg[binary]>=3.1      -> PostgreSQL (postgresql+psycopg://)
+# duckdb-engine>=0.10       -> DuckDB via SQLAlchemy (duckdb:///path/to/file.duckdb)

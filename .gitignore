@@ -25,8 +25,11 @@ cpp/build/
 # src/etf_system/data/ are never ignored.
 /data/
 /reports/
+/dashboard/data/
 *.duckdb
 *.duckdb.wal
+*.sqlite
+*.sqlite3
 *.log
 
 # Local secrets (never commit credentials)

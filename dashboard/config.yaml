@@ -1,0 +1,36 @@
+# Read-only monitoring dashboard configuration.
+# Secrets are NEVER stored here: use environment variables / dashboard/.env.
+# See dashboard/README.md for all supported variables.
+
+app:
+  title: "ETF Trading Monitor"
+  default_theme: "dark"          # dark | light
+  refresh_seconds: 15            # auto-refresh interval, clamped to 10..30 seconds
+  market_hours_only: true        # only auto-refresh while US equities are open
+  market_open: "09:30"
+  market_close: "16:00"
+  timezone: "America/New_York"
+  default_range_days: 30         # default sidebar date range
+  currency: "$"
+  starting_capital: 100000       # used for return / decay calculations
+  stale_heartbeat_seconds: 300   # heartbeat older than this is flagged on Health
+  decay_watch_pct: 0.01          # live return below backtest by >1% -> WATCH
+  decay_alert_pct: 0.025         # live return below backtest by >2.5% -> DECAY
+
+database:
+  # PostgreSQL (read-only user): postgresql+psycopg://dashboard_ro:...@host:5432/etf
+  # SQLite local default (resolved relative to dashboard/):
+  url: "${DASHBOARD_DATABASE_URL:-sqlite:///data/dashboard.sqlite}"
+  # ONLY used by the optional kill-switch request flow (INSERT into kill_switch_requests).
+  writer_url: "${DASHBOARD_WRITER_DATABASE_URL:-}"
+  query_timeout_seconds: 15
+  cache_ttl_seconds: 10          # cached query TTL in seconds
+  read_only: true                # enforced in the SQLAlchemy connection
+
+auth:
+  enabled: true                  # password / access-token login (secrets from env)
+  session_minutes: 480
+
+kill_switch:
+  enabled: false                 # optional request-only kill switch; disabled by default
+  confirm_phrase: "TRIP KILL SWITCH"

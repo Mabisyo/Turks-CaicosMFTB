@@ -74,6 +74,7 @@ Turks-CaicosMFTB/
 │   ├── monitoring/               # channels (console/Telegram/Discord/email),
 │   │                             # MonitoringSystem (alerts, batches, summaries, decay)
 │   └── paper/                    # PaperTradingEngine + paper gate evaluation
+├── dashboard/                    # read-only Streamlit monitoring dashboard (separate tests/README)
 └── tests/                        # pytest suite (185 tests) — isolated, no network/credentials
 ```
 
@@ -180,6 +181,30 @@ python -m pytest tests -q -W ignore     # 185 passed (~1 min)
 Application Control policy blocks locally built executables). Tests are fully
 isolated: each uses a temporary directory, synthetic data and mock
 HTTP/SMTP/broker objects; no network or credentials.
+
+---
+
+## Monitoring dashboard (read-only)
+
+`dashboard/` contains a separate **read-only** Streamlit + Plotly + SQLAlchemy
+monitoring dashboard (Overview, Today, Strategies, Trades, Risk,
+Alerts & Health, Live vs Backtest). It reads the dashboard tables/views described
+in [`dashboard/README.md`](dashboard/README.md); it never places orders or
+modifies trading data. The optional kill-switch request form is disabled by
+default and, when enabled, only inserts one `PENDING` row into
+`kill_switch_requests` for a risk process to consume.
+
+```powershell
+cd dashboard
+python -m pip install -r requirements.txt
+python -m etf_dashboard.seed --reset
+streamlit run streamlit_app.py
+```
+
+The dashboard uses its own demo schema and a deterministic mock-data seeder; an
+ETL from the trading warehouse into those tables/views is not implemented yet
+(see the mapping assumptions in `dashboard/README.md`). Dashboard tests:
+`cd dashboard && python -m pytest tests -q -W ignore`.
 
 ---
 

@@ -1,0 +1,16 @@
+[server]
+# Bind to localhost by default. To expose remotely, keep this on localhost and
+# put a VPN / HTTPS reverse proxy in front of it (see dashboard/README.md).
+address = "localhost"
+port = 8501
+headless = false
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+base = "dark"
+primaryColor = "#3b82f6"
+backgroundColor = "#0e1117"
+secondaryBackgroundColor = "#161b22"
+textColor = "#e6edf3"
