@@ -1,0 +1,27 @@
+# ETF-level fundamentals used ONLY as regime/context features and in the
+# legacy long-term baseline score. They are refreshed daily from a provider in
+# production; these seed values are development placeholders that must be
+# replaced by provider data before drawing conclusions.
+# as_of: date the values were valid. refresh_daily: true.
+fundamentals:
+  source: seed
+  refresh_daily: true
+  as_of: "2025-06-30"
+  data:
+    SPY: {forward_pe: 22.5, pb: 4.9, beta: 1.00, dividend_yield: 0.0125, profit_margin: 0.125}
+    IVV: {forward_pe: 22.6, pb: 4.9, beta: 1.00, dividend_yield: 0.0123, profit_margin: 0.125}
+    VOO: {forward_pe: 22.6, pb: 4.9, beta: 1.00, dividend_yield: 0.0124, profit_margin: 0.125}
+    QQQ: {forward_pe: 28.5, pb: 8.0, beta: 1.10, dividend_yield: 0.0058, profit_margin: 0.21}
+    QQQM: {forward_pe: 28.4, pb: 8.0, beta: 1.10, dividend_yield: 0.0060, profit_margin: 0.21}
+    IWM: {forward_pe: 19.5, pb: 2.2, beta: 1.15, dividend_yield: 0.0120, profit_margin: 0.075}
+    DIA: {forward_pe: 19.8, pb: 3.6, beta: 0.95, dividend_yield: 0.0165, profit_margin: 0.13}
+    XLK: {forward_pe: 30.0, pb: 9.0, beta: 1.12, dividend_yield: 0.0065, profit_margin: 0.23}
+    XLF: {forward_pe: 15.5, pb: 2.0, beta: 1.05, dividend_yield: 0.0145, profit_margin: 0.30}
+    XLE: {forward_pe: 14.0, pb: 2.1, beta: 0.90, dividend_yield: 0.0320, profit_margin: 0.11}
+    XLV: {forward_pe: 18.0, pb: 3.8, beta: 0.75, dividend_yield: 0.0155, profit_margin: 0.16}
+    XLI: {forward_pe: 20.5, pb: 4.2, beta: 1.05, dividend_yield: 0.0135, profit_margin: 0.12}
+    XLY: {forward_pe: 24.0, pb: 5.5, beta: 1.15, dividend_yield: 0.0090, profit_margin: 0.10}
+    XLP: {forward_pe: 20.0, pb: 4.5, beta: 0.60, dividend_yield: 0.0255, profit_margin: 0.12}
+    XLU: {forward_pe: 17.5, pb: 2.3, beta: 0.55, dividend_yield: 0.0285, profit_margin: 0.15}
+    XLB: {forward_pe: 18.0, pb: 2.6, beta: 1.00, dividend_yield: 0.0190, profit_margin: 0.10}
+    XLRE: {forward_pe: 24.0, pb: 2.0, beta: 0.95, dividend_yield: 0.0340, profit_margin: 0.28}

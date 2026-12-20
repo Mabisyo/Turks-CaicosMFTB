@@ -1,0 +1,32 @@
+# Transaction-cost model. Defaults approximate a US retail/professional
+# broker (IBKR-style tiered commissions, pass-through regulatory fees) plus
+# spread, slippage and square-root market impact.
+costs:
+  commission:
+    mode: per_share          # per_share | per_order | zero
+    per_share: 0.0035        # USD per share
+    min_per_order: 0.35      # USD minimum per order
+    max_pct_notional: 0.01   # cap commission at 1% of order notional
+  regulatory:
+    sec_fee_rate: 0.0000278      # Section 31 fee, sells only, of principal
+    finra_taf_per_share: 0.000166  # FINRA TAF, sells only
+    finra_taf_max: 8.30          # USD cap per trade
+    cat_fee_per_share: 0.0       # optional CAT pass-through (both sides)
+  spread:
+    use_quote_spread: true
+    fallback_spread_bps: 1.0     # used when no quote is available
+    passive_fill_probability: 0.45  # limit orders resting at the touch
+    passive_fill_adverse_bps: 0.3   # adverse selection on passive fills
+  slippage:
+    base_bps: 0.2            # fixed slippage per order
+    volatility_coef: 0.05    # bps of extra slippage per 1% of bar range
+  impact:
+    model: square_root       # none | square_root
+    coefficient: 0.7         # Y in  dP/P = Y * sigma_daily * sqrt(Q / ADV)
+    sigma_floor: 0.002       # minimum daily volatility (0.2%)
+    permanent_share: 0.3     # share of impact that is permanent
+  limits:
+    max_participation_pct_adv: 0.01   # order size cap as % of ADV
+    lot_size: 1
+  borrow:
+    default_fee_annual: 0.03  # short borrow fee (annualized) for generic ETFs

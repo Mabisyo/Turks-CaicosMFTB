@@ -1,0 +1,49 @@
+# Machine-learning pipeline configuration (walk-forward only).
+ml:
+  random_seed: 42
+  task: classification          # classification (direction) | regression (net return)
+  horizon_bars: 15
+  label_cost_buffer_bps: 1.0    # extra bps beyond modelled costs required to label a trade
+  flat_threshold_bps: 0.0       # regression labels within +/- this are excluded when > 0
+  features:
+    technical: true
+    orderbook: true
+    time_of_day: true
+    legacy_score: true
+    fundamentals_context: true
+    pair_zscore: true
+    market_regime: true
+  walk_forward:
+    train_window_bars: 6000
+    test_window_bars: 390
+    step_bars: 390
+    embargo_bars: 30
+    purge_bars: 0                # 0 -> horizon_bars + embargo_bars
+    expanding: false
+    min_train_bars: 1500
+  lightgbm:
+    objective: binary
+    n_estimators: 200
+    learning_rate: 0.05
+    num_leaves: 31
+    max_depth: -1
+    min_child_samples: 50
+    subsample: 0.8
+    colsample_bytree: 0.8
+    reg_alpha: 0.1
+    reg_lambda: 1.0
+    class_weight: balanced
+    n_jobs: 2
+    verbosity: -1
+  sequence_model:
+    enabled: false              # optional small numpy MLP over lagged windows
+    seq_len: 10
+    hidden: 16
+    epochs: 30
+    learning_rate: 0.01
+    l2: 0.001
+  importance:
+    report_top_n: 15
+    permutation: true
+    permutation_repeats: 2
+  event_calendar: configs/events.yaml

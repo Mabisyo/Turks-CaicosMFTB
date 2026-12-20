@@ -1,0 +1,65 @@
+# Independent risk layer configuration. Every order passes these checks.
+risk:
+  # Account rules are NOT hardcoded: values are refreshed from the broker's
+  # account snapshot before every session and on every account update.
+  account:
+    cash_account: true             # default conservative assumption
+    allow_short_selling: false     # explicit "no short selling" mode
+    short_selling_requires_borrow: true
+    day_trading_rules_source: broker   # never hardcode PDT; read from broker
+  limits:
+    max_shares_per_symbol: 2000
+    max_notional_per_symbol: 200000
+    max_gross_exposure: 500000
+    max_net_exposure: 250000
+    max_order_shares: 500
+    max_order_notional: 100000
+    max_orders_per_minute: 20
+    max_sector_exposure: 200000
+    max_correlated_group_exposure: 250000
+    max_participation_pct_adv: 0.01
+    fat_finger_price_band_pct: 0.02
+    max_spread_bps: 15
+    max_quote_age_sec: 5
+    min_price: 1.0
+    max_price: 20000
+    duplicate_window_sec: 5
+    cash_settlement_buffer: 0
+  loss_limits:
+    daily_loss_limit: 3000
+    weekly_loss_limit: 6000
+    max_drawdown_limit: 10000
+    # Flatten everything and halt until manual re-enable on any breach.
+    flatten_on_breach: true
+    halt_until_manual_reset: true
+  stress:
+    vol_spike_ratio: 2.5          # short-window RV / long-window RV
+    vol_short_bars: 10
+    vol_long_bars: 120
+    gap_pct: 0.02                 # open vs prior close
+    spread_widening_mult: 3.0     # current spread vs rolling median spread
+    spread_median_window: 60
+    extreme_vol_annualized: 0.60
+    size_reduction_factor: 0.5
+    min_size_factor: 0.25
+    halt_new_entries: false
+    market_circuit_breaker_pct: 0.07   # SPX proxy (SPY) decline -> market-wide halt
+  event_blackout:
+    enabled: true
+    pre_minutes: 15
+    post_minutes: 30
+  kill_switch:
+    stale_data_sec: 30
+    broker_disconnect_sec: 15
+    latency_p99_ms: 2000
+    latency_window: 20
+    reject_streak: 5
+    reject_window_sec: 60
+    heartbeat_timeout_sec: 15
+    poll_interval_sec: 1.0
+  halt:
+    luld_check_spread_bps: 15
+    spread_check_after_reopen_sec: 60
+  mode_guard:
+    require_paper_report_for_live: true
+    min_paper_trading_days: 30

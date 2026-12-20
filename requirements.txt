@@ -1,0 +1,21 @@
+# Runtime
+numpy==2.5.5
+pandas==3.1.2
+pyarrow==26.0.1
+duckdb==2.0.1
+PyYAML==6.0.5
+requests==2.34.2
+lightgbm==4.7.0
+matplotlib==3.11.2
+python-dateutil==4.0.0
+
+# C++ core build (CMake + Ninja + pybind11) and tests
+cmake==4.5.1
+ninja==1.13.2
+pybind11==3.1.0
+pytest==9.2.0
+
+# Optional integrations (install only when you have credentials / services):
+#   psycopg[binary]   -> PostgreSQL warehouse via ETF_WAREHOUSE_DSN
+#   databento         -> Databento data adapter
+#   ibapi             -> Interactive Brokers adapter (proprietary, not on PyPI)

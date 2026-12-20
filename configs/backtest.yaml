@@ -1,0 +1,20 @@
+# Backtest mode overrides.
+mode: BACKTEST
+backtest:
+  starting_cash: 100000
+  margin: false
+  cash_account: true
+  allow_short_selling: false
+  start_date: null             # null -> use all available data
+  end_date: null
+  warmup_bars: 120
+  decision_interval_bars: 1
+  latency_ms: 50
+  flatten_at_close: true
+  include_costs: true
+  slippage_multiplier: 1.0
+  write_results: true
+  store_orders_in_sql: true
+  benchmark: SPY
+  benchmark_strategy: legacy
+  strategies: [legacy, mean_reversion, stat_arb, stochastic_control, ml, ensemble]

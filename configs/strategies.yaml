@@ -1,0 +1,115 @@
+# Strategy-level parameters. Each strategy is an independent module with its
+# own enable flag and risk budget (fraction of max gross exposure).
+strategies:
+  capital:
+    starting_cash: 100000
+    max_gross_exposure_pct: 0.9
+  legacy:
+    enabled: true
+    rsi_oversold: 30
+    rsi_overbought: 70
+    sma_fast: 20
+    sma_slow: 50
+    volume_ratio_confirm: 1.5
+    buy_threshold: 2
+    sell_threshold: -2
+    rsi_period: 14
+    macd_fast: 12
+    macd_slow: 26
+    macd_signal: 9
+    order_shares: 20             # fixed-size long target when the vote is BUY
+    max_position_shares: 20
+    allow_short: false           # baseline is long/flat only (still subject to risk checks)
+    horizon_bars: 5
+  # --- backtester control strategies (not production alpha) ----------------
+  buy_and_hold:
+    enabled: true
+    allocation_pct: 0.95         # equal-notional across selected symbols
+  sma_cross:
+    enabled: true
+    sma_fast: 20
+    sma_slow: 50
+    order_shares: 20
+    max_position_shares: 20
+  mean_reversion:
+    enabled: true
+    lookback_vwap: 30
+    lookback_vol: 20
+    entry_z: 2.0
+    exit_z: 0.3
+    stop_z: 4.0
+    max_hold_bars: 30
+    vol_min: 0.02             # annualized realized vol floor (fraction)
+    vol_max: 0.80             # avoid extremely volatile regimes
+    max_spread_bps: 8.0
+    trend_filter_pct: 0.004   # |SMA20/SMA50 - 1| above this blocks fading
+    open_skip_minutes: 20
+    close_skip_minutes: 10
+    base_order_shares: 50
+    max_position_shares: 150
+    require_close_beyond_band: true
+    band_k: 2.0
+  stat_arb:
+    enabled: true
+    hedge: ols_rolling
+    zscore_window: 60
+    exit_z: 0.5
+    max_hold_bars: 120
+    max_spread_bps: 12.0
+    open_skip_minutes: 15
+    close_skip_minutes: 10
+    capital_per_pair: 25000
+    max_pairs_open: 3
+    min_cost_edge_mult: 2.0   # expected convergence must exceed costs by this
+  stochastic_control:
+    enabled: true
+    gamma: 0.1
+    kappa: 1.5
+    A: 1.0
+    horizon_bars: 30
+    q_max: 200
+    ou_window: 90
+    min_theta: 0.005
+    max_half_life_bars: 120
+    min_half_life_bars: 2
+    z_entry_floor: 1.5
+    cost_multiplier: 1.25
+    max_position_shares: 150
+    hjb_sizing: true
+    hjb_rebalance_interval_bars: 10
+    max_spread_bps: 8.0
+    target_symbols: [SPY, QQQ, XLF, XLE]
+  ml:
+    enabled: true
+    horizon_bars: 15
+    label_cost_buffer_bps: 1.0
+    entry_prob_threshold: 0.58
+    exit_prob_threshold: 0.45
+    max_position_shares: 100
+    min_train_bars: 1500
+    train_window_bars: 6000
+    test_window_bars: 390
+    purge_bars: 0            # set automatically to horizon + embargo if 0
+    embargo_bars: 30
+    retrain_every_bars: 390
+    max_spread_bps: 8.0
+    open_skip_minutes: 15
+    close_skip_minutes: 10
+  ensemble:
+    enabled: true
+    rebalance_bars: 390
+    lookback_bars: 3900
+    min_oos_bars: 500
+    temperature: 1.0
+    max_weight: 0.5
+    min_weight: 0.0
+    decay: 0.995             # per-bar exponential decay of OOS observations
+    risk_budget_total: 0.9   # fraction of account equity as gross target
+    max_symbol_weight: 0.35
+    use_sharpe: true
+    allow_negative_weight: false
+  portfolio:
+    # Netting of strategy targets into one order per symbol per cycle.
+    order_round_lots: 1
+    min_order_notional: 200
+    rebalance_tolerance_shares: 5

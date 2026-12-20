@@ -1,0 +1,78 @@
+# Base configuration shared by BACKTEST / PAPER / LIVE.
+# Mode-specific overrides live in backtest.yaml, paper.yaml and live.yaml.
+project:
+  name: etf_intraday
+  version: "0.1.0"
+
+# Default trading mode. LIVE must be opted into explicitly in live.yaml.
+mode: PAPER
+modes:
+  paper_default: true
+
+paths:
+  data_dir: data
+  parquet_dir: data/parquet
+  warehouse: data/warehouse.duckdb
+  reports_dir: reports
+  state_dir: data/state
+  migrations_dir: sql/migrations
+  raw_dir: data/raw
+
+session:
+  calendar: NYSE
+  timezone: America/New_York
+  regular_open: "09:30"
+  regular_close: "16:00"
+  early_close: "13:00"
+  premarket_open: "04:00"
+  opening_range_minutes: 15
+  closing_range_minutes: 15
+  # Flat at the close by default; overnight positions require both flags.
+  flat_at_close: true
+  flatten_time: "15:55"
+  no_new_entries_after: "15:45"
+  allow_overnight: false
+  # Do not enter in the first minutes after the open (auction noise).
+  no_new_entries_before: "09:35"
+
+data:
+  source: synthetic            # synthetic | csv | alpaca | databento
+  bar_interval: 1m
+  bar_minutes: 1
+  adjusted_for_research: true  # research uses split/dividend-adjusted bars
+  raw_for_execution: true      # execution uses unadjusted bars + corporate actions
+  synthetic:
+    seed: 7
+    n_days: 120
+    end_date: "2025-06-30"
+  quality:
+    max_gap_bars: 1            # tolerated missing bars inside a session
+    bad_tick_pct: 0.25         # |return| above this fraction of prior close is a bad tick
+    zero_volume_pct: 0.05      # share of zero-volume bars tolerated before a warning
+    stale_quote_sec: 5
+    max_spread_bps: 25
+    high_low_pct: 0.30         # bar range wider than this fraction of low is a bad tick
+  alpaca:
+    feed: iex                 # free tier; use sip with a paid subscription
+    base_url: "https://data.alpaca.markets"
+    adjustment: all
+  databento:
+    dataset: EQUS.MINI
+    schema: ohlcv-1m
+    stype_in: raw_symbol
+
+execution:
+  latency_ms: 50              # decision -> broker arrival; fills use next quote/bar
+  decision_interval_bars: 1
+  order_type: market          # market | limit
+  limit_offset_bps: 0.0
+  allow_partial_fills: true
+  max_order_slices: 5
+
+logging:
+  level: INFO
+  sql: true
+  console: true
+
+events:
+  file: configs/events.yaml

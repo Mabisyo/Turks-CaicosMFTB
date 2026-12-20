@@ -1,0 +1,35 @@
+# LIVE trading mode. All three conditions must hold before any live order can
+# be sent:
+#   1. this file is loaded AND live.enabled is true AND live.acknowledge_risk is true
+#   2. a passing paper-trading gate report exists (>= 30 live-data trading days)
+#   3. live starter size limits are in force (smallest practical share size)
+mode: LIVE
+live:
+  enabled: false                 # explicit opt-in; keep false until ready
+  acknowledge_risk: false        # second explicit confirmation
+  paper_gate_report: reports/paper_gate.json
+  broker: alpaca                 # alpaca | ibkr
+  alpaca:
+    paper_endpoint: "https://paper-api.alpaca.markets"
+    live_endpoint: "https://api.alpaca.markets"
+    data_base_url: "https://data.alpaca.markets"
+    feed: iex
+  ibkr:
+    host: "127.0.0.1"
+    port: 7497                   # 7497 paper TWS / 4002 paper gateway; live 7496/4001
+    client_id: 1
+    account: ""
+  account:
+    # Read from broker at runtime; these are only fallback expectations.
+    expected_account_type: LIVE
+  starter_size:
+    enabled: true
+    symbols: [SPY, QQQ]
+    max_order_shares: 1          # smallest practical size first
+    max_shares_per_symbol: 5
+    max_notional_per_symbol: 5000
+    max_gross_exposure: 5000
+    scale_up_requires_config_change: true
+  flatten_at_close: true
+  kill_switch:
+    external_process_required: true

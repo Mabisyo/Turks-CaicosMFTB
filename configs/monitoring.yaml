@@ -1,0 +1,54 @@
+# Alerting and reporting. Channels are tried in order; the next channel is
+# used when an earlier one fails or is not configured (email fallback).
+monitoring:
+  channels:
+    - telegram
+    - discord
+    - email
+    - console
+  telegram:
+    bot_token_env: TELEGRAM_BOT_TOKEN
+    chat_id_env: TELEGRAM_CHAT_ID
+    timeout_sec: 10
+  discord:
+    webhook_url_env: DISCORD_WEBHOOK_URL
+    timeout_sec: 10
+  email:
+    smtp_host_env: SMTP_HOST
+    smtp_port_env: SMTP_PORT
+    username_env: SMTP_USERNAME
+    password_env: SMTP_PASSWORD
+    from_env: ALERT_EMAIL_FROM
+    to_env: ALERT_EMAIL_TO
+  batching:
+    trade_flush_count: 5         # flush trade notifications after N trades
+    trade_flush_seconds: 60      # ... or after this many seconds
+    max_batch_size: 20
+  rate_limit:
+    min_seconds_between_identical: 60
+  alerts:
+    errors: true
+    disconnects: true
+    halts: true
+    risk_limit_hits: true
+    kill_switch: true
+    trades: true
+    stagnation: true
+    performance_decay: true
+  reports:
+    hourly: true
+    end_of_day: true
+    hourly_minute: 0
+    eod_time: "16:10"
+    output_dir: reports/summaries
+  stagnation:
+    no_signals_minutes: 60       # trading session minutes without any signal
+    no_trades_minutes: 120
+    stale_data_sec: 30
+  performance_decay:
+    # Live/paper rolling performance versus backtest expectation.
+    window_trades: 20
+    min_trades: 20
+    min_pnl_ratio_vs_backtest: 0.25   # alert if realized < 25% of expected
+    max_drawdown_vs_backtest: 2.0     # or drawdown > 2x backtest expectation
+    backtest_expectation_file: reports/backtest_expectation.json

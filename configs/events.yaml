@@ -1,0 +1,23 @@
+# Scheduled high-impact US macro events for entry blackout windows.
+# IMPORTANT: this list is a SEED for development. Verify dates and times
+# against the official BLS / BEA / Federal Reserve calendars before any
+# LIVE run, and update it (or point `file` at a maintained feed).
+# Timestamps are exchange time (America/New_York).
+events:
+  - {ts: "2025-01-29 14:00", type: FOMC, importance: high, name: "FOMC rate decision"}
+  - {ts: "2025-02-07 08:30", type: NFP, importance: high, name: "Employment Situation"}
+  - {ts: "2025-02-12 08:30", type: CPI, importance: high, name: "Consumer Price Index"}
+  - {ts: "2025-03-07 08:30", type: NFP, importance: high, name: "Employment Situation"}
+  - {ts: "2025-03-12 08:30", type: CPI, importance: high, name: "Consumer Price Index"}
+  - {ts: "2025-03-19 14:00", type: FOMC, importance: high, name: "FOMC rate decision"}
+  - {ts: "2025-04-04 08:30", type: NFP, importance: high, name: "Employment Situation"}
+  - {ts: "2025-04-10 08:30", type: CPI, importance: high, name: "Consumer Price Index"}
+  - {ts: "2025-05-02 08:30", type: NFP, importance: high, name: "Employment Situation"}
+  - {ts: "2025-05-07 14:00", type: FOMC, importance: high, name: "FOMC rate decision"}
+  - {ts: "2025-05-13 08:30", type: CPI, importance: high, name: "Consumer Price Index"}
+  - {ts: "2025-06-06 08:30", type: NFP, importance: high, name: "Employment Situation"}
+  - {ts: "2025-06-11 08:30", type: CPI, importance: high, name: "Consumer Price Index"}
+  - {ts: "2025-06-18 14:00", type: FOMC, importance: high, name: "FOMC rate decision"}
+  - {ts: "2025-07-03 08:30", type: NFP, importance: high, name: "Employment Situation"}
+  - {ts: "2025-07-15 08:30", type: CPI, importance: high, name: "Consumer Price Index"}
+  - {ts: "2025-07-30 14:00", type: FOMC, importance: high, name: "FOMC rate decision"}

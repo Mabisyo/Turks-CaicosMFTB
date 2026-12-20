@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+.pytest_cache/
+.venv/
+venv/
+env/
+
+# Compiled C++ artifacts (rebuild with `python scripts/build_cpp.py`)
+cpp/build/
+*.pyd
+*.so
+*.dll
+*.dylib
+*.exe
+*.obj
+*.o
+*.a
+*.lib
+
+# Generated / runtime data and reports (recreate with the CLI).
+# Anchor these to the repository root so source packages such as
+# src/etf_system/data/ are never ignored.
+/data/
+/reports/
+*.duckdb
+*.duckdb.wal
+*.log
+
+# Local secrets (never commit credentials)
+.env
+.env.*
+!.env.example
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

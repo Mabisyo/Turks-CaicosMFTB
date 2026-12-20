@@ -1,0 +1,37 @@
+# PAPER trading mode: live market data with simulated fills. This is the
+# default mode. LIVE cannot be enabled until the paper gate passes.
+mode: PAPER
+paper:
+  data_source: alpaca            # must be live vendor data to count toward the gate
+  feed: iex
+  use_live_data: true
+  simulated_fills: true
+  decision_interval_sec: 30
+  symbols: [SPY, QQQ, IWM, DIA, XLK, XLF, XLE, XLV]
+  starting_cash: 100000
+  # Paper sessions only count toward the LIVE gate when they are complete
+  # regular sessions on live data with the full risk stack running.
+  count_toward_gate: true
+  gate:
+    min_trading_days: 30
+    min_complete_session_fraction: 0.95
+    max_risk_breaches: 0
+    max_data_quality_failures: 0
+    max_unresolved_kill_switches: 0
+    require_live_data: true
+    require_all_components: true
+    min_fills: 0                # a no-trade paper run can still be valid
+    max_drawdown_pct: 0.05
+    report_path: reports/paper_gate.json
+  account:
+    account_type: PAPER
+    cash_account: true
+    buying_power: 100000
+    day_trade_limit: 3
+  metrics:
+    risk_free_rate: 0.0
+  # Simulated paper broker behaviour
+  fills:
+    latency_ms: 100
+    spread_mode: quote
+    queue_position: 0.5

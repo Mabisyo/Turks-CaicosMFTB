@@ -1,0 +1,356 @@
+# Configurable ETF universe and liquidity filters.
+# Only liquid, unleveraged, long US-listed ETFs are eligible by default.
+# Leveraged / inverse products are present in `instruments` only so they can be
+# recognised and excluded by the universe filter (and tested).
+universe:
+  filters:
+    min_adv_shares: 500000          # average daily volume (shares)
+    min_adv_dollars: 50000000       # average daily dollar volume
+    max_spread_bps: 8.0             # median quoted spread
+    min_price: 10.0
+    exclude_leveraged: true
+    exclude_inverse: true
+    exclude_etns: true
+  # Correlated groups used for concentration limits and pair netting.
+  groups:
+    sp500: [SPY, IVV, VOO]
+    nasdaq100: [QQQ, QQQM]
+    russell2000: [IWM]
+    dow30: [DIA]
+    sectors: [XLK, XLF, XLE, XLV, XLI, XLY, XLP, XLU, XLB, XLRE]
+    sector_tech: [XLK]
+    sector_fin: [XLF]
+    sector_energy: [XLE]
+    sector_health: [XLV]
+    sector_ind: [XLI]
+    sector_disc: [XLY]
+    sector_staples: [XLP]
+    sector_util: [XLU]
+    sector_mat: [XLB]
+    sector_re: [XLRE]
+  instruments:
+    SPY:
+      name: SPDR S&P 500 ETF Trust
+      sector: Broad Market
+      group: sp500
+      leveraged: false
+      inverse: false
+      etn: false
+      expense_ratio: 0.0945
+      inception: "1993-01-22"
+    IVV:
+      name: iShares Core S&P 500 ETF
+      sector: Broad Market
+      group: sp500
+      leveraged: false
+      inverse: false
+      etn: false
+      expense_ratio: 0.03
+      inception: "2000-05-15"
+    VOO:
+      name: Vanguard S&P 500 ETF
+      sector: Broad Market
+      group: sp500
+      leveraged: false
+      inverse: false
+      etn: false
+      expense_ratio: 0.03
+      inception: "2010-09-07"
+    QQQ:
+      name: Invesco QQQ Trust
+      sector: Technology
+      group: nasdaq100
+      leveraged: false
+      inverse: false
+      etn: false
+      expense_ratio: 0.20
+      inception: "1999-03-10"
+    QQQM:
+      name: Invesco NASDAQ 100 ETF
+      sector: Technology
+      group: nasdaq100
+      leveraged: false
+      inverse: false
+      etn: false
+      expense_ratio: 0.15
+      inception: "2020-10-13"
+    IWM:
+      name: iShares Russell 2000 ETF
+      sector: Small Cap
+      group: russell2000
+      leveraged: false
+      inverse: false
+      etn: false
+      expense_ratio: 0.19
+      inception: "2000-05-22"
+    DIA:
+      name: SPDR Dow Jones Industrial Average ETF Trust
+      sector: Broad Market
+      group: dow30
+      leveraged: false
+      inverse: false
+      etn: false
+      expense_ratio: 0.16
+      inception: "1998-01-14"
+    XLK:
+      name: Technology Select Sector SPDR Fund
+      sector: Technology
+      group: sector_tech
+      leveraged: false
+      inverse: false
+      etn: false
+      expense_ratio: 0.08
+      inception: "1998-12-16"
+    XLF:
+      name: Financial Select Sector SPDR Fund
+      sector: Financials
+      group: sector_fin
+      leveraged: false
+      inverse: false
+      etn: false
+      expense_ratio: 0.08
+      inception: "1998-12-16"
+    XLE:
+      name: Energy Select Sector SPDR Fund
+      sector: Energy
+      group: sector_energy
+      leveraged: false
+      inverse: false
+      etn: false
+      expense_ratio: 0.08
+      inception: "1998-12-16"
+    XLV:
+      name: Health Care Select Sector SPDR Fund
+      sector: Health Care
+      group: sector_health
+      leveraged: false
+      inverse: false
+      etn: false
+      expense_ratio: 0.08
+      inception: "1998-12-16"
+    XLI:
+      name: Industrial Select Sector SPDR Fund
+      sector: Industrials
+      group: sector_ind
+      leveraged: false
+      inverse: false
+      etn: false
+      expense_ratio: 0.08
+      inception: "1998-12-16"
+    XLY:
+      name: Consumer Discretionary Select Sector SPDR Fund
+      sector: Consumer Discretionary
+      group: sector_disc
+      leveraged: false
+      inverse: false
+      etn: false
+      expense_ratio: 0.08
+      inception: "1998-12-16"
+    XLP:
+      name: Consumer Staples Select Sector SPDR Fund
+      sector: Consumer Staples
+      group: sector_staples
+      leveraged: false
+      inverse: false
+      etn: false
+      expense_ratio: 0.08
+      inception: "1998-12-16"
+    XLU:
+      name: Utilities Select Sector SPDR Fund
+      sector: Utilities
+      group: sector_util
+      leveraged: false
+      inverse: false
+      etn: false
+      expense_ratio: 0.08
+      inception: "1998-12-16"
+    XLB:
+      name: Materials Select Sector SPDR Fund
+      sector: Materials
+      group: sector_mat
+      leveraged: false
+      inverse: false
+      etn: false
+      expense_ratio: 0.08
+      inception: "1998-12-16"
+    XLRE:
+      name: Real Estate Select Sector SPDR Fund
+      sector: Real Estate
+      group: sector_re
+      leveraged: false
+      inverse: false
+      etn: false
+      expense_ratio: 0.10
+      inception: "2015-10-07"
+    # --- Known leveraged / inverse products, deliberately excluded ---------
+    TQQQ:
+      name: ProShares UltraPro QQQ
+      sector: Technology
+      group: nasdaq100
+      leveraged: true
+      inverse: false
+      etn: false
+      expense_ratio: 0.88
+    SQQQ:
+      name: ProShares UltraPro Short QQQ
+      sector: Technology
+      group: nasdaq100
+      leveraged: true
+      inverse: true
+      etn: false
+      expense_ratio: 0.95
+    SPXL:
+      name: Direxion Daily S&P 500 Bull 3X Shares
+      sector: Broad Market
+      group: sp500
+      leveraged: true
+      inverse: false
+      etn: false
+      expense_ratio: 0.91
+    SPXS:
+      name: Direxion Daily S&P 500 Bear 3X Shares
+      sector: Broad Market
+      group: sp500
+      leveraged: true
+      inverse: true
+      etn: false
+      expense_ratio: 0.93
+    SOXL:
+      name: Direxion Daily Semiconductor Bull 3X Shares
+      sector: Technology
+      group: sector_tech
+      leveraged: true
+      inverse: false
+      etn: false
+      expense_ratio: 0.76
+    UVXY:
+      name: ProShares Ultra VIX Short-Term Futures ETF
+      sector: Volatility
+      group: volatility
+      leveraged: true
+      inverse: false
+      etn: false
+      expense_ratio: 0.95
+
+  # Active trading universe (subset of instruments passing the filters).
+  defaults:
+    - SPY
+    - QQQ
+    - IWM
+    - DIA
+    - XLK
+    - XLF
+    - XLE
+    - XLV
+  # Symbols explicitly allowed for the first LIVE phase (smallest size).
+  live_starter:
+    - SPY
+    - QQQ
+  # Optional configurable universes per strategy.
+  strategy_universe:
+    stat_arb: [SPY, IVV, VOO, QQQ, QQQM, IWM, XLK, XLF, XLE, XLV]
+    mean_reversion: [SPY, QQQ, IWM, DIA, XLK, XLF, XLE, XLV]
+    stochastic_control: [SPY, QQQ, XLF, XLE]
+    ml: [SPY, QQQ, IWM, DIA, XLK, XLF, XLE, XLV]
+    legacy: [SPY, QQQ, IWM, DIA, XLK, XLF, XLE, XLV]
+
+  # Pair definitions for intraday stat arb / stochastic control.
+  pairs:
+    - id: SPY_IVV
+      y: SPY
+      x: IVV
+      group: sp500
+      lookback_bars: 120
+      entry_z: 2.0
+      exit_z: 0.5
+      stop_z: 4.0
+      min_abs_z: 0.0
+      cointegration_pvalue_proxy: -3.34   # 5% Engle-Granger critical value (ADF t-stat)
+      min_half_life_bars: 2
+      max_half_life_bars: 120
+      hedge: ols_rolling
+      lookback_kalman: 0
+    - id: SPY_VOO
+      y: SPY
+      x: VOO
+      group: sp500
+      lookback_bars: 120
+      entry_z: 2.0
+      exit_z: 0.5
+      stop_z: 4.0
+      cointegration_pvalue_proxy: -3.34
+      min_half_life_bars: 2
+      max_half_life_bars: 120
+      hedge: ols_rolling
+    - id: QQQ_QQQM
+      y: QQQ
+      x: QQQM
+      group: nasdaq100
+      lookback_bars: 120
+      entry_z: 2.0
+      exit_z: 0.5
+      stop_z: 4.0
+      cointegration_pvalue_proxy: -3.34
+      min_half_life_bars: 2
+      max_half_life_bars: 120
+      hedge: ols_rolling
+    - id: IWM_SPY
+      y: IWM
+      x: SPY
+      group: russell2000
+      lookback_bars: 180
+      entry_z: 2.2
+      exit_z: 0.5
+      stop_z: 4.5
+      cointegration_pvalue_proxy: -3.34
+      min_half_life_bars: 3
+      max_half_life_bars: 180
+      hedge: ols_rolling
+    - id: XLK_SPY
+      y: XLK
+      x: SPY
+      group: sector_tech
+      lookback_bars: 180
+      entry_z: 2.2
+      exit_z: 0.5
+      stop_z: 4.5
+      cointegration_pvalue_proxy: -3.34
+      min_half_life_bars: 3
+      max_half_life_bars: 180
+      hedge: ols_rolling
+    - id: XLF_SPY
+      y: XLF
+      x: SPY
+      group: sector_fin
+      lookback_bars: 180
+      entry_z: 2.2
+      exit_z: 0.5
+      stop_z: 4.5
+      cointegration_pvalue_proxy: -3.34
+      min_half_life_bars: 3
+      max_half_life_bars: 180
+      hedge: ols_rolling
+    - id: XLE_SPY
+      y: XLE
+      x: SPY
+      group: sector_energy
+      lookback_bars: 180
+      entry_z: 2.2
+      exit_z: 0.5
+      stop_z: 4.5
+      cointegration_pvalue_proxy: -3.34
+      min_half_life_bars: 3
+      max_half_life_bars: 180
+      hedge: ols_rolling
+    - id: XLV_SPY
+      y: XLV
+      x: SPY
+      group: sector_health
+      lookback_bars: 180
+      entry_z: 2.2
+      exit_z: 0.5
+      stop_z: 4.5
+      cointegration_pvalue_proxy: -3.34
+      min_half_life_bars: 3
+      max_half_life_bars: 180
+      hedge: ols_rolling
