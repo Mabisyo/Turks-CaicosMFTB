@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import streamlit as st
+import streamlit as st  # type: ignore[reportMissingImports]
 
 st.set_page_config(
     page_title="ETF Trading Monitor",
