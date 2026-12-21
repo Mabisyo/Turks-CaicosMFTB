@@ -130,10 +130,10 @@ python -m etf_system.cli data status
 # 2. Compute features (persisted to the warehouse + Parquet)
 python -m etf_system.cli features build
 
-# 3. Backtests
-python -m etf_system.cli backtest run --strategy legacy --symbols SPY,QQQ
-python -m etf_system.cli backtest run --strategy mean_reversion --symbols SPY
-python -m etf_system.cli backtest run --strategy stat_arb --symbols SPY,IVV
+# 3. Backtests (use --etfs or --symbols for your own list of 1-10 ETFs)
+python -m etf_system.cli backtest run --strategy legacy --etfs SPY,QQQ
+python -m etf_system.cli backtest run --strategy mean_reversion --etfs SPY,IWM
+python -m etf_system.cli backtest run --strategy stat_arb --etfs SPY,IVV
 python -m etf_system.cli backtest list
 
 # 4. Walk-forward ML (purged/embargoed; models saved under data/state/ml)
@@ -146,7 +146,11 @@ python -m etf_system.cli --mode paper risk killswitch trip --reason "manual dril
 python -m etf_system.cli --mode paper risk killswitch reset --by operator --equity 100000
 
 # 6. Paper trading session(s) and the LIVE gate report
-python -m etf_system.cli paper run --strategy legacy --symbols SPY
+python -m etf_system.cli paper run --strategy legacy --etfs SPY,QQQ --start 2025-01-06 --end 2025-01-09
+# Intraday PAPER session runner: polls the configured live vendor through the regular day
+python -m etf_system.cli paper intraday --strategy legacy --etfs SPY,QQQ
+# Offline replay of stored warehouse bars for one session (no live vendor polling)
+python -m etf_system.cli paper intraday --strategy legacy --etfs SPY,QQQ --date 2025-01-08 --once --no-fetch
 python -m etf_system.cli paper gate      # exits 1 while blocked; writes reports/paper_gate.json
 
 # 7. LIVE readiness (exits 1 while blocked; never connects unless ready)
@@ -160,20 +164,59 @@ python -m etf_system.cli live run        # refuses before any broker connection 
 |---|---|
 | `data` | `ingest-synthetic`, `ingest-csv`, `ingest-alpaca`, `ingest-databento`, `status` |
 | `features` | `build` |
-| `backtest` | `run --strategy ... --symbols ...`, `list` |
+| `backtest` | `run --strategy ... --etfs ...` (`--symbols` is an alias), `list` |
 | `ml` | `train`, `list` |
 | `risk` | `status`, `killswitch status\|trip\|reset` |
-| `paper` | `run`, `gate` (always loads the PAPER config) |
+| `paper` | `run` (stored multi-session replay), `intraday` (poll live vendor through the trading day), `gate` (always loads the PAPER config) |
 | `live` | `readiness`, `run` (always loads the LIVE config) |
 
 Global flag: `--mode {backtest,paper,live}` (default `backtest`; used by `risk`
 and data/backtest/feature commands).
 
+### User-supplied ETF universe (up to 10 symbols)
+
+Backtesting (`backtest run`), paper trading (`paper run`, `paper intraday`),
+ML (`ml train`), feature builds and ingestion accept a user ETF list via:
+
+1. CLI: `--etfs SPY,QQQ,IWM` (alias `--symbols`; comma/space separated)
+2. Environment: `ETF_ETFS=SPY,QQQ,IWM` or `ETF_SYMBOLS=...`, or layered
+   `ETF_UNIVERSE__CUSTOM__SYMBOLS='[SPY, QQQ, IWM]'`
+3. Config: `universe.custom.symbols` in `configs/universe.yaml` (or a mode
+   override)
+
+Precedence is **CLI > env > config**; when none is supplied the existing default
+universe (`universe.defaults` / `paper.symbols` / strategy universe) is used.
+Lists are uppercased and validated: 1-10 unique tickers, ticker format, and
+known leveraged/inverse/ETN instruments (e.g. TQQQ, SQQQ, SPXL) are rejected.
+Unknown/unlisted tickers are allowed but flagged with a warning in the universe
+metadata. Summaries and paper reports include a `universe` block
+(`source=custom|default|synthetic_fallback`, `requested`, `symbols`,
+`fallback`, `fallback_reason`, `warnings`).
+
+**Explicit synthetic fallback (troubleshooting only).** If a user list fails
+validation, or its symbols have no warehouse data in the requested range, the
+run logs a warning and switches to `universe.custom.fallback_symbols` (default
+the 8 synthetic ETFs) with deterministic synthetic data. The fallback is
+recorded in JSON output, `paper_days.report_json`, monitoring `logs`, and the
+paper gate; synthetic bars keep `source='synthetic'` and **never count toward
+the 30-day LIVE gate**. Missing fallback symbols are auto-ingested only when
+`universe.custom.auto_ingest_synthetic: true` (default). Set
+`universe.custom.fallback_to_synthetic: false` or pass `--no-fallback` to fail
+closed instead.
+
+`paper intraday` waits for the regular session open, polls the configured live
+vendor (`paper.data_source`/`paper.feed`, e.g. Alpaca) for the ETF list with
+warm-up lookback, ingests bars/quotes, evaluates PAPER snapshots during the day
+without persisting per-poll rows, and performs one persistent final run (plus
+session data-quality evaluation and gate report) after the close. `--once`
+evaluates immediately; `--no-fetch` replays stored warehouse bars; polling and
+session quality settings live under `paper.intraday`.
+
 ### Tests
 
 ```powershell
 $env:PYTHONPATH = "src"
-python -m pytest tests -q -W ignore     # 185 passed (~1 min)
+python -m pytest tests -q -W ignore     # 196 passed (~1 min)
 ```
 
 `python scripts/build_cpp.py` also builds and runs the native C++ test binary
@@ -302,7 +345,10 @@ recorded in SQL rather than failing silently.
 * `paper/`: `PaperTradingEngine` runs sessions through the backtest mechanics in
   PAPER mode with the risk controller, monitoring, per-session `paper_days` rows
   (provenance, completeness, DQ, risk breaches, kill-switch events, drawdown),
-  and evaluates/writes the gate report.
+  and evaluates/writes the gate report. `IntradayPaperRunner` (`paper intraday`)
+  polls the configured live vendor throughout the regular trading day for the
+  supplied ETF list and persists the final session at the close; synthetic
+  fallback remains explicit, logged, and excluded from the gate.
 
 ### Phase 5 — LIVE readiness gate (starter size only)
 * `evaluate_paper_gate` requires **≥ 30 qualifying trading days** of paper

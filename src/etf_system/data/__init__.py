@@ -26,14 +26,25 @@ from .store import (
 )
 from .synthetic import generate_synthetic_data, synthetic_corporate_actions
 from .universe import (
+    MAX_CUSTOM_ETFS,
+    CustomUniverse,
     Instrument,
     LiquidityMetrics,
+    UniverseDataError,
+    UniverseError,
     UniverseFilter,
+    UniversePlan,
     UniverseSelection,
     build_universe_from_data,
     compute_liquidity_metrics,
     instruments_frame,
     load_instruments,
+    make_fallback_plan,
+    parse_symbol_list,
+    resolve_universe_plan,
+    synthetic_fallback_enabled,
+    synthetic_fallback_symbols,
+    validate_custom_universe,
 )
 
 __all__ = [
@@ -46,4 +57,7 @@ __all__ = [
     "generate_synthetic_data", "synthetic_corporate_actions",
     "Instrument", "LiquidityMetrics", "UniverseFilter", "UniverseSelection",
     "build_universe_from_data", "compute_liquidity_metrics", "instruments_frame", "load_instruments",
+    "MAX_CUSTOM_ETFS", "UniverseError", "UniverseDataError", "CustomUniverse", "UniversePlan",
+    "parse_symbol_list", "validate_custom_universe", "synthetic_fallback_enabled",
+    "synthetic_fallback_symbols", "make_fallback_plan", "resolve_universe_plan",
 ]

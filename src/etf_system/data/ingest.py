@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
@@ -244,6 +245,66 @@ def ingest_synthetic(
     summary["universe_selected"] = sel.selected
     summary["universe_rejected"] = sel.rejected
     return summary
+
+
+def ensure_synthetic_universe_data(
+    warehouse: DataWarehouse,
+    cfg: Mapping[str, Any],
+    symbols: Sequence[str],
+    *,
+    start_date: str | date | None = None,
+    end_date: str | date | None = None,
+    lookback_days: int = 60,
+) -> dict[str, Any]:
+    """Ensure the warehouse has adjusted bars for ``symbols`` in the needed window.
+
+    Missing fallback symbols are populated with deterministic synthetic data
+    (``source='synthetic'``) so a troubleshooting fallback can run offline. The
+    synthetic source tag is preserved so these bars never count toward the LIVE
+    paper gate. Returns a summary with ``ingested`` (bool) and ``missing``.
+    """
+    syms = [str(s).upper() for s in symbols if str(s).strip()]
+    if not syms:
+        return {"ingested": False, "symbols": [], "missing": []}
+    scfg = (cfg.get("data", {}) or {}).get("synthetic", {}) or {}
+    end_default = scfg.get("end_date", "2025-06-30")
+    end_d = pd.Timestamp(end_date).date() if end_date is not None else pd.Timestamp(end_default).date()
+    start_d = pd.Timestamp(start_date).date() if start_date is not None else None
+
+    sql = getattr(warehouse, "sql", warehouse)
+    present: set[str] = set()
+    try:
+        where = ["is_adjusted = TRUE"]
+        if start_d is not None:
+            where.append(f"session_date >= DATE '{start_d.isoformat()}'")
+        where.append(f"session_date <= DATE '{end_d.isoformat()}'")
+        df = sql.query_df(
+            "SELECT DISTINCT symbol FROM bars WHERE " + " AND ".join(where)
+        )
+        if df is not None and not df.empty:
+            present = set(df["symbol"].astype(str).str.upper())
+    except Exception:
+        present = set()
+    missing = [s for s in syms if s not in present]
+    if not missing:
+        return {"ingested": False, "symbols": syms, "missing": []}
+
+    cal = ExchangeCalendar()
+    if start_d is not None:
+        lb_start = start_d - timedelta(days=int(lookback_days))
+        n_days = max(2, len(cal.trading_days(lb_start, end_d)) + 1)
+    else:
+        n_days = int(scfg.get("n_days", 120))
+    seed = int(scfg.get("seed", 7))
+    summary = ingest_synthetic(
+        warehouse, cfg, symbols=missing, n_days=n_days, end_date=end_d, seed=seed,
+    )
+    logging.getLogger("etf_system.universe").warning(
+        "auto-ingested synthetic fallback data for %s (%s sessions ending %s; "
+        "source='synthetic'; never counts toward the paper gate)",
+        missing, n_days, end_d,
+    )
+    return {"ingested": True, "symbols": syms, "missing": missing, "synthetic": summary}
 
 
 def ingest_csv(

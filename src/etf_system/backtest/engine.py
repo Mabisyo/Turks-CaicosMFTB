@@ -41,7 +41,16 @@ import pandas as pd
 
 from ..config import get_path
 from ..costs import BUY, SELL, CostModel
+from ..data.ingest import ensure_synthetic_universe_data
 from ..data.store import new_id, utc_now, write_json
+from ..data.universe import (
+    UniverseDataError,
+    UniversePlan,
+    make_fallback_plan,
+    resolve_universe_plan,
+    synthetic_fallback_enabled,
+    validate_custom_universe,
+)
 from ..events import EventCalendar
 from ..features import compute_features
 from ..strategies import build_strategy
@@ -64,7 +73,7 @@ class DataBundle:
 
 def resolve_symbols(cfg: Mapping[str, Any], strategy: str, requested: Sequence[str] | None = None) -> list[str]:
     if requested:
-        return [str(s).strip().upper() for s in requested if str(s).strip()]
+        return validate_custom_universe(cfg, list(requested), source="explicit").symbols
     uni = cfg.get("universe", {}) or {}
     per = (uni.get("strategy_universe") or {}).get(strategy)
     if per:
@@ -101,6 +110,7 @@ def load_backtest_inputs(
     end_date: date | str | None = None,
     calendar: ExchangeCalendar | None = None,
     lookback_days: int = 60,
+    strict_symbols: bool = False,
 ) -> DataBundle:
     """Read bars, quotes, fundamentals, corporate actions and events from the warehouse.
 
@@ -108,14 +118,28 @@ def load_backtest_inputs(
     it are loaded as well so that prior-session ADV and indicator warm-up use
     only real history; the engine restricts simulation decisions to
     ``[start_date, end_date]`` (returned as ``window_start`` / ``window_end``).
+
+    With ``strict_symbols=True`` (used for user-supplied ETF lists), every
+    requested symbol must have adjusted bars in the warehouse; otherwise
+    :class:`UniverseDataError` is raised so the caller can log and apply the
+    configured synthetic fallback instead of silently dropping symbols.
     """
     sql = warehouse.sql
     sql_df = lambda q: sql.query_df(q)  # noqa: E731
 
     present = set(sql_df("SELECT DISTINCT symbol FROM bars WHERE is_adjusted = TRUE")["symbol"].astype(str).str.upper())
-    syms = [s for s in (symbols or sorted(present)) if s in present]
+    requested = [str(s).strip().upper() for s in (symbols or []) if str(s).strip()]
+    if strict_symbols and requested:
+        missing = [s for s in requested if s not in present]
+        if missing:
+            raise UniverseDataError(
+                "no warehouse data for requested ETF symbol(s): " + ", ".join(missing)
+            )
+    syms = [s for s in (requested or sorted(present)) if s in present]
     if not syms:
-        raise ValueError(f"none of the requested symbols {list(symbols or [])} have adjusted bars in the warehouse")
+        raise UniverseDataError(
+            f"none of the requested symbols {list(symbols or [])} have adjusted bars in the warehouse"
+        )
     in_list = ", ".join("'" + s.replace("'", "''") + "'" for s in syms)
 
     w_start = None if start_date is None else (start_date if isinstance(start_date, date) and not isinstance(start_date, datetime) else pd.Timestamp(start_date).date())
@@ -132,7 +156,16 @@ def load_backtest_inputs(
     cols = "symbol, interval, ts_utc, session_date, open, high, low, close, volume, vwap"
     adj = sql_df(f"SELECT {cols} FROM bars WHERE is_adjusted = TRUE AND {clause}")
     if adj.empty:
-        raise ValueError("no adjusted bars in the requested range")
+        raise UniverseDataError(
+            "no adjusted bars in the requested range for " + ", ".join(syms)
+        )
+    if strict_symbols and requested:
+        have = set(adj["symbol"].astype(str).str.upper())
+        missing_range = [s for s in requested if s not in have]
+        if missing_range:
+            raise UniverseDataError(
+                "no adjusted bars in the requested range for ETF symbol(s): " + ", ".join(missing_range)
+            )
     raw = sql_df(f"SELECT {cols} FROM bars WHERE is_adjusted = FALSE AND {clause}")
     adj["symbol"] = adj["symbol"].astype(str).str.upper()
     raw["symbol"] = raw["symbol"].astype(str).str.upper()
@@ -200,12 +233,14 @@ class BacktestResult:
     report_dir: Path | None = None
     report_path: str | None = None
     run_config: dict[str, Any] = field(default_factory=dict)
+    universe: dict[str, Any] = field(default_factory=dict)
 
     def summary(self) -> dict[str, Any]:
         out = {
             "run_id": self.run_id,
             "strategy": self.strategy,
             "report_path": self.report_path,
+            "universe": self.universe,
             "metrics": self.metrics,
         }
         return json_safe(out)
@@ -237,11 +272,15 @@ class BacktestEngine:
         calendar: ExchangeCalendar | None = None,
         mode: str = "backtest",
         risk_controller: Any | None = None,
+        strict_symbols: bool = False,
+        universe_plan: Mapping[str, Any] | None = None,
     ):
         self.cfg = cfg
         self.warehouse = warehouse
         self.mode = str(mode).lower()
         self.risk_controller = risk_controller
+        self.strict_symbols = bool(strict_symbols)
+        self.universe_plan = dict(universe_plan or {})
         self.strategy_name = str(strategy).strip().lower()
         self.strategy_params = dict(strategy_params or {})
         self.requested_symbols = list(symbols) if symbols else None
@@ -269,7 +308,7 @@ class BacktestEngine:
         symbols = resolve_symbols(self.cfg, self.strategy_name, self.requested_symbols)
         return load_backtest_inputs(
             self.warehouse, self.cfg, symbols=symbols, start_date=self.start_date, end_date=self.end_date,
-            calendar=self.calendar,
+            calendar=self.calendar, strict_symbols=self.strict_symbols,
         )
 
     # ---------------------------------------------------------------- run
@@ -818,7 +857,10 @@ class BacktestEngine:
             "event_blackout": eb_enabled, "cash_account": bool(risk_limits.cash_account),
             "allow_short_selling": bool(risk_limits.allow_short_selling),
             "slippage_multiplier": slippage_mult,
+            "universe_source": self.universe_plan.get("source", "default"),
         }
+        if self.universe_plan:
+            metrics["universe"] = dict(self.universe_plan)
         metrics = json_safe(metrics)
 
         run_cfg = {
@@ -828,11 +870,14 @@ class BacktestEngine:
             "settings": metrics["run_settings"],
             "data_source": metrics["data_source"],
         }
+        if self.universe_plan:
+            run_cfg["universe"] = dict(self.universe_plan)
 
         result = BacktestResult(
             run_id=run_id, strategy=self.strategy_name, metrics=metrics, equity=equity_df,
             orders=orders_df, fills=fills_df, round_trips=round_trips, risk_events=risk_events_df,
             signals=signals_log, positions_eod=positions_eod, pnl_eod=pnl_eod, run_config=run_cfg,
+            universe=dict(self.universe_plan),
         )
 
         if write_results:
@@ -1021,7 +1066,59 @@ class BacktestEngine:
 
 
 # ------------------------------------------------------------------ convenience
-def run_backtest(cfg: Mapping[str, Any], warehouse=None, *, strategy: str = "legacy", **kwargs: Any) -> BacktestResult:
-    """Run one backtest and return its ``BacktestResult``."""
-    engine = BacktestEngine(cfg, warehouse, strategy=strategy, **kwargs)
-    return engine.run()
+def _plan_to_metadata(plan: UniversePlan) -> dict[str, Any]:
+    return plan.to_dict()
+
+
+def run_backtest(
+    cfg: Mapping[str, Any],
+    warehouse=None,
+    *,
+    strategy: str = "legacy",
+    symbols: Sequence[str] | None = None,
+    allow_synthetic_fallback: bool | None = None,
+    **kwargs: Any,
+) -> BacktestResult:
+    """Run one backtest and return its ``BacktestResult``.
+
+    User-supplied ETF lists (``symbols`` / env / ``universe.custom.symbols``)
+    are validated (1-10 unique symbols, no leveraged/inverse/ETN). If the list
+    fails validation or warehouse data loading, the configured synthetic
+    universe is used as an explicit, logged troubleshooting fallback unless
+    ``allow_synthetic_fallback=False``.
+    """
+    plan = resolve_universe_plan(cfg, symbols, allow_fallback=allow_synthetic_fallback)
+    resolved: list[str] | None = list(plan.symbols) if plan.symbols is not None else None
+    auto_ingest = bool(
+        ((cfg.get("universe", {}) or {}).get("custom", {}) or {}).get("auto_ingest_synthetic", True)
+    )
+    if plan.fallback and warehouse is not None and auto_ingest:
+        ensure_synthetic_universe_data(
+            warehouse, cfg, plan.symbols or [],
+            start_date=kwargs.get("start_date"), end_date=kwargs.get("end_date"),
+        )
+
+    def _run(plan_: UniversePlan, syms: list[str] | None) -> BacktestResult:
+        engine = BacktestEngine(
+            cfg, warehouse, strategy=strategy, symbols=syms,
+            strict_symbols=bool(plan_.custom and plan_.requires_all_symbols),
+            universe_plan=_plan_to_metadata(plan_), **kwargs,
+        )
+        return engine.run()
+
+    try:
+        return _run(plan, resolved)
+    except UniverseDataError as exc:
+        if not plan.custom or not synthetic_fallback_enabled(cfg, allow_synthetic_fallback):
+            raise
+        fb_plan = make_fallback_plan(
+            cfg, requested=plan.requested,
+            reason=f"custom ETF data loading failed: {exc}",
+        )
+        custom_cfg = (cfg.get("universe", {}) or {}).get("custom", {}) or {}
+        if warehouse is not None and bool(custom_cfg.get("auto_ingest_synthetic", True)):
+            ensure_synthetic_universe_data(
+                warehouse, cfg, fb_plan.symbols or [],
+                start_date=kwargs.get("start_date"), end_date=kwargs.get("end_date"),
+            )
+        return _run(fb_plan, list(fb_plan.symbols or []))

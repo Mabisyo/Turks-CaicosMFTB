@@ -18,6 +18,20 @@ def _print(obj: Any) -> None:
     print(json.dumps(obj, indent=2, default=str))
 
 
+def _resolve_cli_symbols(cfg: dict[str, Any], explicit: str | None, *, allow_fallback: bool = True):
+    """Resolve an explicit/env/config user ETF list for a CLI command.
+
+    Returns ``(symbols, plan)``. ``symbols`` is ``None`` when no custom list is
+    configured or supplied. Validation/fallback warnings are emitted on the
+    ``etf_system.universe`` logger.
+    """
+    from .data.universe import resolve_universe_plan
+
+    plan = resolve_universe_plan(cfg, explicit, allow_fallback=allow_fallback)
+    meta = plan.to_dict() if (plan.custom or plan.fallback or plan.symbols is not None) else None
+    return list(plan.symbols) if plan.symbols is not None else None, meta
+
+
 # --------------------------------------------------------------------------- data
 def _cmd_data_ingest_synthetic(args: argparse.Namespace) -> int:
     from .config import load_config, get_path
@@ -25,12 +39,15 @@ def _cmd_data_ingest_synthetic(args: argparse.Namespace) -> int:
     from .data.store import DataWarehouse
 
     cfg = load_config(args.mode)
+    symbols, meta = _resolve_cli_symbols(
+        cfg, args.symbols, allow_fallback=not getattr(args, "no_fallback", False)
+    )
     wh = DataWarehouse.from_config(cfg)
     try:
         summary = ingest_synthetic(
             wh,
             cfg,
-            symbols=[s.strip().upper() for s in args.symbols.split(",")] if args.symbols else None,
+            symbols=symbols,
             n_days=args.days,
             end_date=args.end_date,
             seed=args.seed,
@@ -39,6 +56,8 @@ def _cmd_data_ingest_synthetic(args: argparse.Namespace) -> int:
         wh.close()
     summary["warehouse"] = str(get_path(cfg, "warehouse"))
     summary["parquet_dir"] = str(get_path(cfg, "parquet_dir"))
+    if meta is not None:
+        summary["universe"] = meta
     _print(summary)
     return 0 if summary.get("quality_passed", False) else 1
 
@@ -74,6 +93,14 @@ def _cmd_data_ingest_alpaca(args: argparse.Namespace) -> int:
     from .data.store import DataWarehouse
 
     cfg = load_config(args.mode)
+    symbols, meta = _resolve_cli_symbols(
+        cfg, args.symbols, allow_fallback=not getattr(args, "no_fallback", False)
+    )
+    if not symbols:
+        symbols = [str(s).upper() for s in ((cfg.get("universe", {}) or {}).get("defaults") or [])]
+    if not symbols:
+        _print({"error": "no symbols supplied and no universe configured"})
+        return 1
     start = datetime.fromisoformat(args.start).replace(tzinfo=timezone.utc)
     end = datetime.fromisoformat(args.end).replace(tzinfo=timezone.utc)
     wh = DataWarehouse.from_config(cfg)
@@ -81,7 +108,7 @@ def _cmd_data_ingest_alpaca(args: argparse.Namespace) -> int:
         summary = ingest_alpaca(
             wh,
             cfg,
-            [s.strip().upper() for s in args.symbols.split(",")],
+            symbols,
             start,
             end,
             feed=args.feed,
@@ -90,6 +117,8 @@ def _cmd_data_ingest_alpaca(args: argparse.Namespace) -> int:
         )
     finally:
         wh.close()
+    if meta is not None:
+        summary["universe"] = meta
     _print(summary)
     return 0 if summary.get("quality_passed", False) else 1
 
@@ -100,18 +129,28 @@ def _cmd_data_ingest_databento(args: argparse.Namespace) -> int:
     from .data.store import DataWarehouse
 
     cfg = load_config(args.mode)
+    symbols, meta = _resolve_cli_symbols(
+        cfg, args.symbols, allow_fallback=not getattr(args, "no_fallback", False)
+    )
+    if not symbols:
+        symbols = [str(s).upper() for s in ((cfg.get("universe", {}) or {}).get("defaults") or [])]
+    if not symbols:
+        _print({"error": "no symbols supplied and no universe configured"})
+        return 1
     wh = DataWarehouse.from_config(cfg)
     try:
         summary = ingest_databento(
             wh,
             cfg,
-            [s.strip().upper() for s in args.symbols.split(",")],
+            symbols,
             args.start,
             args.end,
             schema=args.schema,
         )
     finally:
         wh.close()
+    if meta is not None:
+        summary["universe"] = meta
     _print(summary)
     return 0 if summary.get("quality_passed", False) else 1
 
@@ -165,8 +204,19 @@ def _cmd_features_build(args: argparse.Namespace) -> int:
             _print({"error": "no adjusted bars in warehouse; ingest data first"})
             return 1
         symbols = sorted(adj["symbol"].astype(str).str.upper().unique().tolist())
+        symbol_plan = None
+        wanted_list: list[str] | None = None
         if args.symbols:
-            wanted = {s.strip().upper() for s in args.symbols.split(",") if s.strip()}
+            wanted_list = [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
+        else:
+            from .data.universe import resolve_universe_plan
+
+            default_plan = resolve_universe_plan(cfg, None)
+            if default_plan.symbols is not None:
+                symbol_plan = default_plan
+                wanted_list = list(default_plan.symbols)
+        if wanted_list is not None:
+            wanted = set(wanted_list)
             symbols = [s for s in symbols if s in wanted]
             adj = adj[adj["symbol"].astype(str).str.upper().isin(wanted)]
             raw = raw[raw["symbol"].astype(str).str.upper().isin(wanted)]
@@ -198,6 +248,8 @@ def _cmd_features_build(args: argparse.Namespace) -> int:
             ) if c in features.columns},
             "warehouse": str(get_path(cfg, "warehouse")),
         }
+        if symbol_plan is not None:
+            out["universe"] = symbol_plan.to_dict()
         _print(out)
         return 0
     finally:
@@ -214,8 +266,10 @@ def _cmd_backtest_run(args: argparse.Namespace) -> int:
     wh = DataWarehouse.from_config(cfg)
     try:
         kwargs = {}
-        if args.symbols:
-            kwargs["symbols"] = [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
+        if args.symbols is not None:
+            kwargs["symbols"] = args.symbols
+        if getattr(args, "no_fallback", False):
+            kwargs["allow_synthetic_fallback"] = False
         if args.start:
             kwargs["start_date"] = args.start
         if args.end:
@@ -291,22 +345,59 @@ def _cmd_backtest_list(args: argparse.Namespace) -> int:
 
 # --------------------------------------------------------------------------- ml
 def _cmd_ml_train(args: argparse.Namespace) -> int:
-    from .backtest.engine import load_backtest_inputs, resolve_symbols
+    from .backtest.engine import load_backtest_inputs
     from .config import load_config, get_path
     from .data.store import DataWarehouse
+    from .data.universe import (
+        UniverseDataError,
+        make_fallback_plan,
+        resolve_universe_plan,
+        synthetic_fallback_enabled,
+    )
+    from .data.ingest import ensure_synthetic_universe_data
     from .ml import run_ml_walk_forward
 
     cfg = load_config(args.mode)
     overrides = json.loads(args.params) if args.params else {}
-    symbols = resolve_symbols(
-        cfg, "ml",
-        [s.strip().upper() for s in args.symbols.split(",")] if args.symbols else None,
-    )
     wh = DataWarehouse.from_config(cfg)
     try:
-        bundle = load_backtest_inputs(
-            wh, cfg, symbols=symbols, start_date=args.start, end_date=args.end,
-        )
+        allow_fb = not getattr(args, "no_fallback", False)
+        plan = resolve_universe_plan(cfg, args.symbols, allow_fallback=allow_fb)
+        if plan.symbols is not None:
+            symbols = [str(s).upper() for s in plan.symbols]
+        else:
+            from .backtest.engine import resolve_symbols
+
+            symbols = resolve_symbols(cfg, "ml", None)
+        auto_ingest = bool(((cfg.get("universe", {}) or {}).get("custom", {}) or {}).get(
+            "auto_ingest_synthetic", True
+        ))
+        if plan.fallback and auto_ingest:
+            ensure_synthetic_universe_data(
+                wh, cfg, symbols, start_date=args.start, end_date=args.end,
+            )
+
+        def _load(plan_, syms):
+            return load_backtest_inputs(
+                wh, cfg, symbols=syms, start_date=args.start, end_date=args.end,
+                strict_symbols=bool(plan_.custom and plan_.requires_all_symbols),
+            )
+
+        try:
+            bundle = _load(plan, symbols)
+        except UniverseDataError as exc:
+            if not plan.custom or not synthetic_fallback_enabled(cfg, allow_fb):
+                raise
+            plan = make_fallback_plan(
+                cfg, requested=plan.requested,
+                reason=f"custom ETF data loading failed: {exc}",
+            )
+            symbols = [str(s).upper() for s in (plan.symbols or [])]
+            if auto_ingest:
+                ensure_synthetic_universe_data(
+                    wh, cfg, symbols, start_date=args.start, end_date=args.end,
+                )
+            bundle = _load(plan, symbols)
         feat = bundle.features
         if args.start or args.end:
             sd = feat["session_date"].astype(str)
@@ -322,6 +413,7 @@ def _cmd_ml_train(args: argparse.Namespace) -> int:
         out = {
             "mode": cfg.get("mode", args.mode),
             "symbols": symbols,
+            "universe": plan.to_dict(),
             "rows": int(len(feat)),
             "timestamps": int(pd_unique_count(feat)),
             "horizon_bars": (run.params.get("ml") or {}).get("horizon_bars"),
@@ -460,17 +552,18 @@ def _cmd_paper_run(args: argparse.Namespace) -> int:
     wh = DataWarehouse.from_config(cfg)
     try:
         params = json.loads(args.params) if args.params else {}
-        symbols = [s.strip().upper() for s in args.symbols.split(",")] if args.symbols else None
+        symbols = args.symbols if args.symbols else None
         eng = PaperTradingEngine(
             cfg, wh, strategy=args.strategy, strategy_params=params, symbols=symbols,
             start_date=args.start, end_date=args.end, write_results=not args.no_write,
             warmup_bars=args.warmup,
+            allow_synthetic_fallback=False if getattr(args, "no_fallback", False) else None,
         )
         out = eng.run()
         m = out.get("metrics") or {}
         _print({
             "run_id": out["run_id"], "mode": out["mode"], "strategy": out["strategy"],
-            "symbols": out["symbols"], "sessions": out["sessions"],
+            "symbols": out["symbols"], "universe": out.get("universe"), "sessions": out["sessions"],
             "headline": {k: m.get(k) for k in (
                 "trades", "fills", "orders", "net_pnl", "total_return", "max_drawdown",
                 "risk_rejections", "data_source",
@@ -479,6 +572,36 @@ def _cmd_paper_run(args: argparse.Namespace) -> int:
             "gate": out.get("gate"),
         })
         return 0
+    except Exception as exc:
+        _print({"error": f"{type(exc).__name__}: {exc}"})
+        return 1
+    finally:
+        wh.close()
+
+
+def _cmd_paper_intraday(args: argparse.Namespace) -> int:
+    from .config import load_config
+    from .data.store import DataWarehouse
+    from .paper import IntradayPaperRunner
+
+    cfg = load_config("paper")
+    wh = DataWarehouse.from_config(cfg)
+    try:
+        params = json.loads(args.params) if args.params else {}
+        runner = IntradayPaperRunner(
+            cfg, wh, strategy=args.strategy, strategy_params=params,
+            symbols=(args.symbols if args.symbols else None),
+            session_date=args.date,
+            poll_interval_sec=args.interval,
+            fetch_data=not args.no_fetch,
+            once=bool(args.once),
+            write_results=not args.no_write,
+            warmup_bars=args.warmup,
+            allow_synthetic_fallback=False if args.no_fallback else None,
+        )
+        out = runner.run()
+        _print(out)
+        return 0 if out.get("status") in ("completed", "closed", "premarket") else 1
     except Exception as exc:
         _print({"error": f"{type(exc).__name__}: {exc}"})
         return 1
@@ -555,7 +678,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--days", type=int, default=None, help="number of trading days (default from config)")
     p.add_argument("--end-date", default=None, help="last session date YYYY-MM-DD")
     p.add_argument("--seed", type=int, default=None)
-    p.add_argument("--symbols", default=None, help="comma-separated symbols (default: configured universe)")
+    p.add_argument("--symbols", "--etfs", dest="symbols", default=None, help="comma-separated symbols or user ETF list (1-10; default: configured universe)")
+    p.add_argument("--no-fallback", action="store_true", help="fail instead of falling back to the synthetic universe")
     p.set_defaults(func=_cmd_data_ingest_synthetic)
 
     p = dsub.add_parser("ingest-csv", help="ingest raw 1m bars from a CSV file")
@@ -567,19 +691,21 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=_cmd_data_ingest_csv)
 
     p = dsub.add_parser("ingest-alpaca", help="ingest bars/quotes from Alpaca (requires APCA_API_KEY_ID / APCA_API_SECRET_KEY)")
-    p.add_argument("--symbols", required=True)
+    p.add_argument("--symbols", "--etfs", dest="symbols", default=None, help="comma-separated symbols or user ETF list (default: custom universe or configured defaults)")
     p.add_argument("--start", required=True, help="ISO UTC start, e.g. 2025-06-01T13:30:00")
     p.add_argument("--end", required=True, help="ISO UTC end (exclusive)")
     p.add_argument("--feed", default=None, choices=[None, "iex", "sip", "delayed_sip", "otc", "boats", "overnight"])
     p.add_argument("--no-quotes", action="store_true")
     p.add_argument("--actions-csv", default=None)
+    p.add_argument("--no-fallback", action="store_true", help="fail instead of falling back to the synthetic universe")
     p.set_defaults(func=_cmd_data_ingest_alpaca)
 
     p = dsub.add_parser("ingest-databento", help="ingest bars from Databento (requires DATABENTO_API_KEY and databento package)")
-    p.add_argument("--symbols", required=True)
+    p.add_argument("--symbols", "--etfs", dest="symbols", default=None, help="comma-separated symbols or user ETF list (default: custom universe or configured defaults)")
     p.add_argument("--start", required=True)
     p.add_argument("--end", required=True)
     p.add_argument("--schema", default="ohlcv-1m")
+    p.add_argument("--no-fallback", action="store_true", help="fail instead of falling back to the synthetic universe")
     p.set_defaults(func=_cmd_data_ingest_databento)
 
     p = dsub.add_parser("status", help="show warehouse row counts and data provenance")
@@ -589,7 +715,7 @@ def build_parser() -> argparse.ArgumentParser:
     feats = sub.add_parser("features", help="feature engineering commands")
     fsub = feats.add_subparsers(dest="command", required=True)
     p = fsub.add_parser("build", help="compute core features from the warehouse and persist them (long format)")
-    p.add_argument("--symbols", default=None, help="comma-separated symbols (default: all in bars)")
+    p.add_argument("--symbols", "--etfs", dest="symbols", default=None, help="comma-separated symbols (default: custom universe if set, else all in bars)")
     p.add_argument("--no-store", action="store_true", help="compute and print stats without persisting")
     p.set_defaults(func=_cmd_features_build)
 
@@ -598,7 +724,8 @@ def build_parser() -> argparse.ArgumentParser:
     bsub = bt.add_subparsers(dest="command", required=True)
     p = bsub.add_parser("run", help="run a backtest for one strategy")
     p.add_argument("--strategy", default="legacy", help="strategy name (legacy, buy_and_hold, sma_cross, ...)")
-    p.add_argument("--symbols", default=None, help="comma-separated symbols (default: strategy universe)")
+    p.add_argument("--symbols", "--etfs", dest="symbols", default=None, help="comma-separated symbols or user ETF list (1-10; default: strategy universe)")
+    p.add_argument("--no-fallback", action="store_true", help="fail if the ETF list is invalid or lacks data instead of using the synthetic fallback")
     p.add_argument("--start", default=None, help="first session date YYYY-MM-DD")
     p.add_argument("--end", default=None, help="last session date YYYY-MM-DD")
     p.add_argument("--cash", type=float, default=None, help="override starting cash")
@@ -616,7 +743,8 @@ def build_parser() -> argparse.ArgumentParser:
     ml = sub.add_parser("ml", help="machine-learning walk-forward commands")
     msub = ml.add_subparsers(dest="command", required=True)
     p = msub.add_parser("train", help="run purged/embargoed walk-forward training and print OOS metrics")
-    p.add_argument("--symbols", default=None, help="comma-separated symbols (default: strategy universe)")
+    p.add_argument("--symbols", "--etfs", dest="symbols", default=None, help="comma-separated symbols or user ETF list (1-10; default: strategy universe)")
+    p.add_argument("--no-fallback", action="store_true", help="fail instead of falling back to the synthetic universe")
     p.add_argument("--start", default=None, help="first session date YYYY-MM-DD (after warm-up lookback)")
     p.add_argument("--end", default=None, help="last session date YYYY-MM-DD")
     p.add_argument("--params", default=None, help="JSON object of ML overrides (e.g. {\"min_train_bars\": 2000})")
@@ -651,13 +779,26 @@ def build_parser() -> argparse.ArgumentParser:
     psub = pp.add_subparsers(dest="paper_command", required=True)
     p = psub.add_parser("run", help="run paper session(s) on the configured data range")
     p.add_argument("--strategy", default="legacy")
-    p.add_argument("--symbols", default=None)
+    p.add_argument("--symbols", "--etfs", dest="symbols", default=None, help="comma-separated symbols or user ETF list (1-10; default: paper.symbols)")
+    p.add_argument("--no-fallback", action="store_true", help="fail if the ETF list is invalid or lacks data instead of using the synthetic fallback")
     p.add_argument("--start", default=None)
     p.add_argument("--end", default=None)
     p.add_argument("--params", default=None)
     p.add_argument("--warmup", type=int, default=None)
     p.add_argument("--no-write", action="store_true", help="do not persist orders/fills/reports")
     p.set_defaults(func=_cmd_paper_run)
+    p = psub.add_parser("intraday", help="run one PAPER session throughout the regular trading day, polling live data for the ETF list")
+    p.add_argument("--strategy", default="legacy")
+    p.add_argument("--symbols", "--etfs", dest="symbols", default=None, help="comma-separated symbols or user ETF list (1-10; default: paper.symbols)")
+    p.add_argument("--date", default=None, help="session date YYYY-MM-DD (default: current NYSE session)")
+    p.add_argument("--interval", type=float, default=None, help="poll interval seconds (default: paper.intraday.poll_interval_sec)")
+    p.add_argument("--once", action="store_true", help="evaluate once immediately instead of polling until the close")
+    p.add_argument("--no-fetch", action="store_true", help="do not poll a live vendor; evaluate stored warehouse bars")
+    p.add_argument("--no-fallback", action="store_true", help="fail if the ETF list is invalid or lacks data instead of using the synthetic fallback")
+    p.add_argument("--params", default=None)
+    p.add_argument("--warmup", type=int, default=None)
+    p.add_argument("--no-write", action="store_true", help="do not persist orders/fills/reports")
+    p.set_defaults(func=_cmd_paper_intraday)
     p = psub.add_parser("gate", help="evaluate the paper-trading gate and write reports/paper_gate.json")
     p.add_argument("--no-write", action="store_true")
     p.set_defaults(func=_cmd_paper_gate)

@@ -232,6 +232,18 @@ universe:
       etn: false
       expense_ratio: 0.95
 
+  # User-supplied ETF list (1-10 symbols), e.g. CLI --etfs SPY,QQQ or env
+  # ETF_ETFS / ETF_UNIVERSE__CUSTOM__SYMBOLS. Validated: uppercase, unique,
+  # ticker format, and known leveraged/inverse/ETN instruments rejected.
+  # Precedence: CLI --etfs/--symbols > ETF_ETFS/ETF_SYMBOLS env > this list.
+  custom:
+    symbols: []                   # empty = use the default universe below
+    max_symbols: 10
+    fallback_to_synthetic: true   # explicit, logged troubleshooting fallback
+    auto_ingest_synthetic: true   # synthesize missing fallback symbols (source='synthetic')
+    # Universe used only when a custom list fails validation or data loading.
+    fallback_symbols: [SPY, QQQ, IWM, DIA, XLK, XLF, XLE, XLV]
+
   # Active trading universe (subset of instruments passing the filters).
   defaults:
     - SPY

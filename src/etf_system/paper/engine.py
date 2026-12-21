@@ -26,7 +26,16 @@ import pandas as pd
 
 from ..backtest.engine import BacktestEngine, load_backtest_inputs
 from ..config import get_path
+from ..data.ingest import ensure_synthetic_universe_data
 from ..data.store import new_id, utc_now
+from ..data.universe import (
+    UniverseDataError,
+    UniversePlan,
+    make_fallback_plan,
+    resolve_universe_plan,
+    synthetic_fallback_enabled,
+    validate_custom_universe,
+)
 from ..monitoring import MonitoringSystem
 from ..risk import ModeError, RiskController, config_mode
 from ..timeutils import ExchangeCalendar
@@ -67,6 +76,10 @@ class PaperTradingEngine:
         warmup_bars: int | None = None,
         run_id: str | None = None,
         send_summaries: bool = True,
+        allow_synthetic_fallback: bool | None = None,
+        universe_plan: UniversePlan | Mapping[str, Any] | None = None,
+        write_paper_days: bool = True,
+        evaluate_gate: bool = True,
     ):
         self.cfg = cfg
         self.warehouse = warehouse
@@ -80,12 +93,64 @@ class PaperTradingEngine:
         self.warmup_bars = warmup_bars
         self.run_id = run_id
         self.send_summaries = bool(send_summaries)
+        self.allow_synthetic_fallback = allow_synthetic_fallback
+        self.write_paper_days = bool(write_paper_days)
+        self.evaluate_gate = bool(evaluate_gate)
+        self._pre_resolved_plan = universe_plan
         pcfg = cfg.get("paper", {}) or {}
-        req_syms = symbols if symbols else pcfg.get("symbols")
-        self.symbols = [str(s).strip().upper() for s in (req_syms or [])] or None
+        self.requested_symbols = (
+            symbols if isinstance(symbols, str)
+            else (list(symbols) if symbols is not None else None)
+        )
+        self.default_symbols = [str(s).strip().upper() for s in (pcfg.get("symbols") or []) if str(s).strip()]
+        if self.requested_symbols is None:
+            req_list = list(self.default_symbols)
+        elif isinstance(self.requested_symbols, str):
+            req_list = [
+                t.strip().upper()
+                for t in self.requested_symbols.replace(",", " ").split()
+                if t.strip()
+            ]
+        else:
+            req_list = [str(s).strip().upper() for s in self.requested_symbols if str(s).strip()]
+        self.symbols = req_list or None
         self.monitor = monitor or MonitoringSystem(
             cfg, warehouse=warehouse, now_fn=now_fn, calendar=self.calendar, mode="paper",
         )
+
+    def _resolve_plan(self) -> tuple[UniversePlan, list[str]]:
+        """Resolve the universe, preserving an explicitly pre-resolved plan."""
+        if self._pre_resolved_plan is not None:
+            if isinstance(self._pre_resolved_plan, UniversePlan):
+                plan = self._pre_resolved_plan
+            else:
+                d = dict(self._pre_resolved_plan)
+                plan = UniversePlan(
+                    symbols=list(d.get("symbols") or []),
+                    requested=list(d.get("requested") or []),
+                    source=str(d.get("source") or "custom"),
+                    custom=bool(d.get("custom", False)),
+                    fallback=bool(d.get("fallback", False)),
+                    fallback_reason=d.get("fallback_reason"),
+                    warnings=list(d.get("warnings") or []),
+                    unlisted=list(d.get("unlisted") or []),
+                    requires_all_symbols=bool(d.get("requires_all_symbols", False)),
+                )
+            syms = list(plan.symbols) if plan.symbols else list(self.default_symbols)
+            return plan, [str(s).upper() for s in syms]
+        plan = resolve_universe_plan(
+            self.cfg, self.requested_symbols, allow_fallback=self.allow_synthetic_fallback,
+        )
+        if plan.symbols is not None:
+            return plan, [str(s).upper() for s in plan.symbols]
+        if self.default_symbols:
+            dcu = validate_custom_universe(self.cfg, self.default_symbols, source="paper_config")
+            return UniversePlan(
+                symbols=list(dcu.symbols), requested=list(dcu.symbols),
+                source="paper_config", custom=False, warnings=list(dcu.warnings),
+                unlisted=list(dcu.unlisted),
+            ), list(dcu.symbols)
+        return plan, []
 
     # ------------------------------------------------------------------ helpers
     def _session_provenance(self, sessions: Sequence[date], symbols: Sequence[str]) -> dict[date, dict[str, Any]]:
@@ -164,20 +229,69 @@ class PaperTradingEngine:
         mon = self.monitor
         for comp in ("data_feed", "strategy", "risk", "execution", "monitoring", "paper_engine"):
             mon.heartbeat(comp, "ok", {"mode": "paper", "strategy": self.strategy}, ts=self._now())
-        mon.log("INFO", "paper", f"paper run starting: strategy={self.strategy} symbols={self.symbols}")
 
         # Validate LIVE-mode blockers only; PAPER always allowed.
         from ..risk import ModeGuard
         ModeGuard(self.cfg).verify()
 
-        symbols = self.symbols or []
-        bundle = load_backtest_inputs(
-            wh, self.cfg, symbols=symbols or None, start_date=self.start_date, end_date=self.end_date,
-            calendar=self.calendar,
+        plan, symbols = self._resolve_plan()
+        self.symbols = list(symbols) or None
+        mon.log(
+            "INFO", "universe",
+            f"paper universe resolved: source={plan.source} symbols={symbols} requested={plan.requested}",
+            {"source": plan.source, "symbols": symbols, "requested": plan.requested},
+            ts=self._now(),
         )
-        load_symbols = sorted(bundle.features["symbol"].astype(str).str.upper().unique().tolist())
-        if not symbols:
-            symbols = load_symbols
+        for warning in plan.warnings:
+            mon.log("WARNING", "universe", warning, {"symbols": symbols}, ts=self._now())
+        if plan.fallback:
+            mon.log(
+                "WARNING", "universe", plan.fallback_reason or "synthetic fallback active",
+                {"fallback": True, "symbols": symbols}, ts=self._now(),
+            )
+        mon.log("INFO", "paper", f"paper run starting: strategy={self.strategy} symbols={self.symbols}")
+
+        custom_cfg = (self.cfg.get("universe", {}) or {}).get("custom", {}) or {}
+        auto_ingest = bool(custom_cfg.get("auto_ingest_synthetic", True))
+        if plan.fallback and auto_ingest:
+            ensure_synthetic_universe_data(
+                wh, self.cfg, symbols, start_date=self.start_date, end_date=self.end_date,
+            )
+
+        bundle = None
+        try:
+            bundle = load_backtest_inputs(
+                wh, self.cfg, symbols=symbols or None, start_date=self.start_date, end_date=self.end_date,
+                calendar=self.calendar, strict_symbols=bool(plan.custom and plan.requires_all_symbols),
+            )
+        except UniverseDataError as exc:
+            if not plan.custom or not synthetic_fallback_enabled(self.cfg, self.allow_synthetic_fallback):
+                raise
+            plan = make_fallback_plan(
+                self.cfg, requested=plan.requested,
+                reason=f"custom ETF data loading failed: {exc}",
+            )
+            symbols = list(plan.symbols or [])
+            self.symbols = symbols or None
+            mon.log(
+                "WARNING", "universe", plan.fallback_reason or "synthetic fallback active",
+                {"fallback": True, "symbols": symbols, "requested": plan.requested}, ts=self._now(),
+            )
+            if auto_ingest:
+                ensure_synthetic_universe_data(
+                    wh, self.cfg, symbols, start_date=self.start_date, end_date=self.end_date,
+                )
+            bundle = load_backtest_inputs(
+                wh, self.cfg, symbols=symbols, start_date=self.start_date, end_date=self.end_date,
+                calendar=self.calendar, strict_symbols=False,
+            )
+
+        present_syms = bundle.features["symbol"].astype(str).str.upper().unique().tolist()
+        present_set = set(present_syms)
+        load_symbols = [s for s in symbols if s.upper() in present_set] if symbols else sorted(present_syms)
+        if not load_symbols:
+            load_symbols = sorted(present_syms)
+        symbols = load_symbols
 
         risk_ctrl = RiskController(
             self.cfg, warehouse=wh, mode="paper", calendar=self.calendar, now_fn=self.now_fn,
@@ -191,7 +305,8 @@ class PaperTradingEngine:
             write_results=self.write_results,
             warmup_bars=int(self.warmup_bars if self.warmup_bars is not None else 120),
             inputs=bundle, run_id=run_id, calendar=self.calendar, mode="paper",
-            risk_controller=risk_ctrl,
+            risk_controller=risk_ctrl, universe_plan=plan.to_dict(),
+            strict_symbols=bool(plan.custom and plan.requires_all_symbols),
         )
         result = engine.run()
         rm = result.metrics
@@ -243,7 +358,11 @@ class PaperTradingEngine:
             complete = bool(frac >= gate_min_complete)
             sources = list(info.get("sources") or [])
             # live provenance: every contributing source is the configured live vendor
-            live_data = bool(allow_live_source and sources and all(s == configured_source for s in sources))
+            # (allow vendor:feed suffixes such as "alpaca:iex" or "databento:ohlcv-1m")
+            live_data = bool(
+                allow_live_source and sources
+                and all(s == configured_source or s.startswith(configured_source + ":") for s in sources)
+            )
 
             n_fills = int((fills_df["session_date"] == sess).sum()) if not fills_df.empty and "session_date" in fills_df.columns else 0
             n_orders = int((orders_df["session_date"] == sess).sum()) if not orders_df.empty and "session_date" in orders_df.columns else 0
@@ -259,6 +378,8 @@ class PaperTradingEngine:
             report = {
                 "session_date": sess.isoformat(), "strategy": self.strategy, "run_id": run_id,
                 "sources": sources, "configured_source": configured_source,
+                "universe_source": plan.source, "universe_symbols": load_symbols,
+                "universe_fallback": bool(plan.fallback),
                 "bars_seen": bars_seen, "expected_bars": expected_bars,
                 "complete_fraction": round(float(frac), 4),
                 "start_equity": round(start_eq, 2), "end_equity": round(end_eq, 2),
@@ -282,7 +403,7 @@ class PaperTradingEngine:
             })
 
         days_df = pd.DataFrame(rows)
-        if not days_df.empty:
+        if not days_df.empty and self.write_paper_days:
             days_df["session_date"] = pd.to_datetime(days_df["session_date"]).dt.date
             try:
                 wh.write("paper_days", days_df, parquet=True, date_col="session_date", mode="upsert")
@@ -310,12 +431,16 @@ class PaperTradingEngine:
                 pass
         mon.heartbeat("paper_engine", "ok", {"run_id": run_id, "sessions": len(rows)}, ts=self._now())
 
-        gate = evaluate_paper_gate(wh, self.cfg, write=True, now=self._now()) if rows else None
+        gate = (
+            evaluate_paper_gate(wh, self.cfg, write=True, now=self._now())
+            if (rows and self.evaluate_gate) else None
+        )
         return {
             "run_id": run_id,
             "mode": "paper",
             "strategy": self.strategy,
             "symbols": load_symbols,
+            "universe": plan.to_dict(),
             "sessions": len(rows),
             "paper_days": rows,
             "metrics": rm,

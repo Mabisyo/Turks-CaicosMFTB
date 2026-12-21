@@ -7,7 +7,15 @@ paper:
   use_live_data: true
   simulated_fills: true
   decision_interval_sec: 30
+  # Symbols used when no user ETF list is supplied (the default paper universe).
+  # CLI --etfs / env ETF_ETFS / universe.custom.symbols override this list.
   symbols: [SPY, QQQ, IWM, DIA, XLK, XLF, XLE, XLV]
+  # Intraday PAPER session runner (polls live vendor data 09:30-16:00 ET).
+  intraday:
+    poll_interval_sec: 30
+    lookback_days: 7             # prior calendar days fetched for warm-up bars
+    max_consecutive_fetch_errors: 5
+    max_polls: 20000
   starting_cash: 100000
   # Paper sessions only count toward the LIVE gate when they are complete
   # regular sessions on live data with the full risk stack running.
