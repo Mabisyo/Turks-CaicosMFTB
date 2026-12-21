@@ -41,11 +41,29 @@ copy .env.example .env          # Windows  (cp .env.example .env on Unix)
 #   either set DASHBOARD_PASSWORD=... / DASHBOARD_ACCESS_TOKEN=... in .env
 #   or, for local-only testing on localhost, set DASHBOARD_AUTH_ENABLED=false
 
-# 3) Run (binds to localhost:8501 by default)
-streamlit run streamlit_app.py
+# 3) Run (binds to localhost:8501 by default).
+#    Use `python -m streamlit` if the `streamlit` shim is not on your PATH.
+python -m streamlit run streamlit_app.py
 ```
 
 Open <http://localhost:8501>.
+
+### Troubleshooting startup
+
+* **`streamlit` is not recognized** — use `python -m streamlit run streamlit_app.py`.
+  The Microsoft Store Python install does not add its Scripts directory to
+  `PATH`; the module form always works.
+* **“No credentials are configured”** — authentication is enabled by default and
+  fails closed. For localhost-only testing, put `DASHBOARD_AUTH_ENABLED=false`
+  in `dashboard/.env` and restart. Otherwise set `DASHBOARD_PASSWORD` or
+  `DASHBOARD_ACCESS_TOKEN` in `.env`.
+* **Port 8501 is already in use** — run
+  `python -m streamlit run streamlit_app.py --server.port 8502`.
+* **“Schema is not initialised” or empty pages** — run
+  `python -m etf_dashboard.seed --reset` from `dashboard/`.
+* **Windows Smart App Control blocks compiled test binaries / scikit-learn** —
+  this does not affect the dashboard (pure Python). See the repository root
+  README / use `python scripts/build_cpp.py --no-tests`.
 
 > The dashboard only reads the database. `seed --reset` is a **separate CLI**
 > that drops/recreates the dashboard schema and fills it with demo data.

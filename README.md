@@ -198,7 +198,7 @@ default and, when enabled, only inserts one `PENDING` row into
 cd dashboard
 python -m pip install -r requirements.txt
 python -m etf_dashboard.seed --reset
-streamlit run streamlit_app.py
+python -m streamlit run streamlit_app.py
 ```
 
 The dashboard uses its own demo schema and a deterministic mock-data seeder; an
